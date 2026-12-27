@@ -63,7 +63,7 @@
     } catch (e) { return null; }
   }
   async function nueva(sha) {
-    var lista = await pedir("/repos/" + cuenta.usuario + "/" + REPO + "/contents/", cuenta.clave);
+    var lista = await pedir("/repos/" + cuenta.usuario + "/" + REPO + "/contents", cuenta.clave);
     var f = lista.filter(function (x) { return x.name === "app.html"; })[0];
     if (!f) throw new Error("sinapp");
     if (f.sha === sha) return null;
