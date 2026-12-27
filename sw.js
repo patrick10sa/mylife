@@ -1,5 +1,5 @@
 // Con conexión sirve la última versión; sin conexión (o si tarda más de 3 s), la guardada.
-const CACHE = "mylife-7b8504bab3";
+const CACHE = "mylife-68879548c4";
 const FILES = ["./", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
