@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="MyLife">
+<meta name="theme-color" content="#16171A">
+<title>MyLife</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #16171A; color: #F2F2F3; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { width: min(360px, 100%); display: grid; gap: 14px; justify-items: center; text-align: center; }
+  img { width: 88px; height: 88px; border-radius: 20px; }
+  h1 { font-size: 26px; margin: 0; }
+  p { margin: 0; color: #B4B6BC; }
+  form { width: 100%; display: grid; gap: 10px; }
+  input, button { width: 100%; font: inherit; padding: 13px 14px; border-radius: 12px; }
+  input { background: #1E2024; color: inherit; border: 1px solid #3A3D44; }
+  button { background: #F2F2F3; color: #16171A; border: 0; font-weight: 650; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  a { color: #B4B6BC; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <img src="icon-180.png" alt="">
+  <h1>MyLife</h1>
+  <p id="msg" role="status">Abriendo…</p>
+  <form id="f" hidden>
+    <input id="clave" type="password" autocomplete="current-password" placeholder="Tu clave" aria-label="Tu clave" required>
+    <button>Entrar</button>
+  </form>
+  <a id="crear" hidden target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new?name=MyLife&description=Guardar+los+datos+de+MyLife&expires_in=none&contents=write">Crear mi clave en GitHub</a>
+</main>
+<script>
+// Pantalla de entrada: aquí no hay ni app ni datos. Con la clave se descarga la app desde el
+// repositorio privado y se guarda en este dispositivo para abrirla también sin conexión.
+(function () {
+  var API = "https://api.github.com", KEY = "mylifeCuenta_v1", REPO = "mylife-datos";
+  var $ = function (id) { return document.getElementById(id); };
+  var cuenta = null;
+  try { cuenta = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {}
+
+  async function pedir(ruta, clave, raw) {
+    var r;
+    try {
+      r = await fetch(API + ruta, { cache: "no-store", headers: { Authorization: "Bearer " + clave, Accept: raw ? "application/vnd.github.raw+json" : "application/vnd.github+json" } });
+    } catch (e) { throw new Error("red"); }
+    if (!r.ok) throw new Error(r.status === 401 ? "clave" : "http" + r.status);
+    return raw ? r.text() : r.json();
+  }
+  async function guardada() {
+    try {
+      var r = await (await caches.open("mylife-app")).match("app");
+      return r ? { sha: r.headers.get("x-sha"), html: await r.text() } : null;
+    } catch (e) { return null; }
+  }
+  async function nueva(sha) {
+    var lista = await pedir("/repos/" + cuenta.usuario + "/" + REPO + "/contents/", cuenta.clave);
+    var f = lista.filter(function (x) { return x.name === "app.html"; })[0];
+    if (!f) throw new Error("sinapp");
+    if (f.sha === sha) return null;
+    var html = await pedir("/repos/" + cuenta.usuario + "/" + REPO + "/git/blobs/" + f.sha, cuenta.clave, true);
+    try { await (await caches.open("mylife-app")).put("app", new Response(html, { headers: { "x-sha": f.sha, "content-type": "text/html; charset=utf-8" } })); } catch (e) {}
+    return html;
+  }
+  function abrir(html) {
+    document.open();
+    document.write(html.replace("<title>", "<script>window.MYLIFE_CASCARA=1;<\/script><title>"));
+    document.close();
+  }
+  function pedirClave(t) { $("msg").textContent = t; $("f").hidden = $("crear").hidden = false; }
+  async function arrancar() {
+    if (!cuenta) return pedirClave("Es una app privada. Escribe tu clave para entrar.");
+    var g = await guardada();
+    try {
+      var espera = g ? new Promise(function (ok) { setTimeout(ok, 3000, null); }) : new Promise(function () {});
+      var bajada = nueva(g && g.sha); bajada.catch(function () {});
+      abrir((await Promise.race([bajada, espera])) || g.html);
+    } catch (e) {
+      if (e.message === "clave") { localStorage.removeItem(KEY); cuenta = null; pedirClave("Tu clave ya no vale. Crea otra y pégala aquí."); }
+      else if (g) abrir(g.html);
+      else { $("msg").textContent = e.message === "red" ? "Hace falta conexión para abrirla la primera vez." : "No encuentro la app en tu repositorio privado."; }
+    }
+  }
+  $("f").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    var b = $("f").querySelector("button"), clave = $("clave").value.trim();
+    b.disabled = true; $("msg").textContent = "Entrando…";
+    try {
+      var u = await pedir("/user", clave), r = await pedir("/repos/" + u.login + "/" + REPO, clave);
+      if (!r.private) throw new Error("publico");
+      if (r.permissions && !r.permissions.push) throw new Error("permiso");
+      cuenta = { usuario: u.login, clave: clave };
+      localStorage.setItem(KEY, JSON.stringify(cuenta));
+      $("f").hidden = $("crear").hidden = true; $("msg").textContent = "Descargando tu app…";
+      arrancar();
+    } catch (e) {
+      $("msg").textContent = { red: "No hay conexión.", clave: "Esa clave no es correcta.", http404: "La clave no llega al repositorio mylife-datos. Selecciónalo al crear la clave.",
+        publico: "El repositorio mylife-datos es público. Ponlo en privado antes de entrar.", permiso: "A la clave le falta permiso para escribir (Contents: Read and write)." }[e.message] || "No se ha podido entrar. Inténtalo otra vez.";
+    }
+    b.disabled = false;
+  });
+  if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) navigator.serviceWorker.register("sw.js");
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  arrancar();
+})();
+</script>
+</body>
+</html>
