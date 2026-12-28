@@ -1,0 +1,8 @@
+{
+  "name": "mylife",
+  "main": "reloj/src/index.js",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "durable_objects": { "bindings": [{ "name": "RELOJ", "class_name": "Reloj" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Reloj"] }]
+}
