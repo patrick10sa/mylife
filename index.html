@@ -56,6 +56,19 @@
     if (!r.ok) throw new Error(r.status === 401 ? "clave" : "http" + r.status);
     return raw ? r.text() : r.json();
   }
+  // Una cuenta puede tener varios repositorios de MyLife: el enlace dice cuál (#nombre -> mylife-datos-nombre)
+  // y, si no lo dice, vale el único al que llega la clave.
+  async function buscarRepo(usuario, clave) {
+    var n = location.hash.slice(1).toLowerCase(), base = "/repos/" + usuario + "/";
+    if (/^[a-z0-9-]+$/.test(n)) return pedir(base + REPO + "-" + n, clave);
+    try { return await pedir(base + REPO, clave); }
+    catch (e) {
+      if (e.message !== "http404") throw e;
+      var l = (await pedir("/user/repos?per_page=100&visibility=private", clave)).filter(function (x) { return x.name.indexOf(REPO + "-") === 0 && x.owner.login === usuario; });
+      if (l.length !== 1) throw e;
+      return pedir(base + l[0].name, clave);
+    }
+  }
   async function guardada() {
     try {
       var r = await (await caches.open("mylife-app")).match("app");
@@ -63,11 +76,11 @@
     } catch (e) { return null; }
   }
   async function nueva(sha) {
-    var lista = await pedir("/repos/" + cuenta.usuario + "/" + REPO + "/contents", cuenta.clave);
+    var lista = await pedir("/repos/" + cuenta.usuario + "/" + (cuenta.repo || REPO) + "/contents", cuenta.clave);
     var f = lista.filter(function (x) { return x.name === "app.html"; })[0];
     if (!f) throw new Error("sinapp");
     if (f.sha === sha) return null;
-    var html = await pedir("/repos/" + cuenta.usuario + "/" + REPO + "/git/blobs/" + f.sha, cuenta.clave, true);
+    var html = await pedir("/repos/" + cuenta.usuario + "/" + (cuenta.repo || REPO) + "/git/blobs/" + f.sha, cuenta.clave, true);
     try { await (await caches.open("mylife-app")).put("app", new Response(html, { headers: { "x-sha": f.sha, "content-type": "text/html; charset=utf-8" } })); } catch (e) {}
     return html;
   }
@@ -95,10 +108,11 @@
     var b = $("f").querySelector("button"), clave = $("clave").value.trim();
     b.disabled = true; $("msg").textContent = "Entrando…";
     try {
-      var u = await pedir("/user", clave), r = await pedir("/repos/" + u.login + "/" + REPO, clave);
+      var u = await pedir("/user", clave), r = await buscarRepo(u.login, clave);
       if (!r.private) throw new Error("publico");
       if (r.permissions && !r.permissions.push) throw new Error("permiso");
       cuenta = { usuario: u.login, clave: clave };
+      if (r.name && r.name !== REPO) cuenta.repo = r.name;
       localStorage.setItem(KEY, JSON.stringify(cuenta));
       $("f").hidden = $("crear").hidden = true; $("msg").textContent = "Descargando tu app…";
       arrancar();
